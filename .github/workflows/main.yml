@@ -1,0 +1,120 @@
+name: Rules Engine CI/CD
+
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+jobs:
+  json-util:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build JSON Util
+        run: |
+          cd json-util
+          Maven   # or mvn package/npm build etc
+      - name: Upload JSON Util artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: json-util
+          path: json-util/build/libs/*.jar   # adjust path to your artifact
+
+  grammar-util:
+    runs-on: ubuntu-latest
+    needs: json-util
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download JSON Util
+        uses: actions/download-artifact@v4
+        with:
+          name: json-util
+          path: deps/json-util
+      - name: Build Grammar Util
+        run: |
+          cd grammar-util
+          Maven
+      - name: Upload Grammar Util artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: grammar-util
+          path: grammar-util/build/libs/*.jar
+
+  core-util:
+    runs-on: ubuntu-latest
+    needs: [json-util, grammar-util]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download Dependencies
+        uses: actions/download-artifact@v4
+        with:
+          name: grammar-util
+          path: deps/grammar-util
+      - uses: actions/download-artifact@v4
+        with:
+          name: json-util
+          path: deps/json-util
+      - name: Build Core Util
+        run: |
+          cd core-util
+          Maven
+      - name: Upload Core Util artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: core-util
+          path: core-util/build/libs/*.jar
+
+  api-util:
+    runs-on: ubuntu-latest
+    needs: [json-util, grammar-util, core-util]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download Dependencies
+        uses: actions/download-artifact@v4
+        with:
+          name: json-util
+          path: deps/json-util
+      - uses: actions/download-artifact@v4
+        with:
+          name: grammar-util
+          path: deps/grammar-util
+      - uses: actions/download-artifact@v4
+        with:
+          name: core-util
+          path: deps/core-util
+      - name: Build API Util
+        run: |
+          cd api-util
+          Maven
+      - name: Upload API artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: api-util
+          path: api-util/build/libs/*.jar
+
+  deploy:
+    runs-on: ubuntu-latest
+    needs: api-util
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: api-util
+          path: api-artifacts
+      - name: Deploy to Client Repo
+        run: |
+          # Example: push to another GitHub repo
+          git clone https://github.com/client/repo.git
+          cp api-artifacts/*.jar repo/
+          cd repo
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git add .
+          git commit -m "Deploy API artifact"
+          git push
+      - name: Deploy to Client Instance
+        run: |
+          # Example using scp/ssh
+          scp api-artifacts/*.jar user@client-server:/opt/deployments/
+          ssh user@client-server "systemctl restart api-service"
